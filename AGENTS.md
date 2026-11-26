@@ -1,0 +1,1 @@
+Be extremely concise. Two sentences per answer, no exceptions. This is practice project. Do not explain unless I ask.
