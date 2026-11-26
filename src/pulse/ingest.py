@@ -2,7 +2,7 @@
 import json
 import os
 import time
-import urllib.request
+import httpx
 from datetime import datetime, timezone
 
 URL = (
@@ -14,14 +14,14 @@ INTERVAL = int(os.environ.get("PULSE_INTERVAL", "60"))
 
 
 def fetch() -> dict:
-    with urllib.request.urlopen(URL, timeout=10) as resp:
-        payload = json.load(resp)
+    resp = httpx.get(URL, timeout=10)
+    resp.raise_for_status()
+    payload = resp.json()
     return {
         "ingested_at": datetime.now(timezone.utc).isoformat(),
         "temp_c": payload["current"]["temperature_2m"],
         "wind_kmh": payload["current"]["wind_speed_10m"],
     }
-
 
 def main() -> None:
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
