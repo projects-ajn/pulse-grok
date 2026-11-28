@@ -14,4 +14,4 @@ services:
     volumes:
       - ./data:/srv:ro        # read-only: the file server can't corrupt your raw data
     ports:
-      - "8080:8000"
+      - "0.0.0.0:8080:8000"
