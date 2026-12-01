@@ -29,8 +29,8 @@ def classify(exc: Exception) -> str:
     return type(exc).__name__
 
 
-def fetch() -> dict:
-    resp = httpx.get(URL, timeout=httpx.Timeout(10, connect=3))
+def fetch(client: httpx.Client) -> dict:
+    resp = client.get(URL)
     resp.raise_for_status()
     payload = resp.json()
     return {
@@ -42,17 +42,18 @@ def fetch() -> dict:
 def main() -> None:
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     print(f"pulse ingest started, pid={os.getpid()}", flush=True)
-    while True:
-        try:
-            row = fetch()
-        except httpx.HTTPError as exc:
-            print(f"fetch failed layer={classify(exc)} err={exc}", flush=True)
+    with httpx.Client(timeout=httpx.Timeout(10, connect=3)) as client:
+        while True:
+            try:
+                row = fetch(client)
+            except httpx.HTTPError as exc:
+                print(f"fetch failed layer={classify(exc)} err={exc}", flush=True)
+                time.sleep(INTERVAL)
+                continue
+            with open(OUT, "a") as f:
+                f.write(json.dumps(row) + "\n")
+            print(f"wrote {row}", flush=True)
             time.sleep(INTERVAL)
-            continue
-        with open(OUT, "a") as f:
-            f.write(json.dumps(row) + "\n")
-        print(f"wrote {row}", flush=True)
-        time.sleep(INTERVAL)
 
 
 if __name__ == "__main__":
