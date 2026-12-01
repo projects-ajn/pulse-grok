@@ -14,7 +14,13 @@ OUT = os.environ.get("PULSE_OUT", "data/weather.jsonl")
 INTERVAL = int(os.environ.get("PULSE_INTERVAL", "60"))
 
 
+class SchemaError(Exception):
+    """The API answered, but not in the shape we expect."""
+
+
 def classify(exc: Exception) -> str:
+    if isinstance(exc, SchemaError):
+        return "schema"
     msg = str(exc)
     if isinstance(exc, httpx.ConnectTimeout):
         return "tcp_timeout"
@@ -33,10 +39,15 @@ def fetch(client: httpx.Client) -> dict:
     resp = client.get(URL)
     resp.raise_for_status()
     payload = resp.json()
+    try:
+        temp_c = payload["current"]["temperature_2m"]
+        wind_kmh = payload["current"]["wind_speed_10m"]
+    except (KeyError, TypeError) as exc:
+        raise SchemaError(f"missing field {exc}") from exc
     return {
         "ingested_at": datetime.now(timezone.utc).isoformat(),
-        "temp_c": payload["current"]["temperature_2m"],
-        "wind_kmh": payload["current"]["wind_speed_10m"],
+        "temp_c": temp_c,
+        "wind_kmh": wind_kmh,
     }
 
 def main() -> None:
@@ -46,7 +57,7 @@ def main() -> None:
         while True:
             try:
                 row = fetch(client)
-            except httpx.HTTPError as exc:
+            except (httpx.HTTPError, SchemaError) as exc:
                 print(f"fetch failed layer={classify(exc)} err={exc}", flush=True)
                 time.sleep(INTERVAL)
                 continue

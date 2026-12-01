@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from pulse.ingest import classify, fetch
+from pulse.ingest import SchemaError, classify, fetch
 
 REQ = httpx.Request("GET", "https://api.test/weather")
 
@@ -14,6 +14,7 @@ def status_error(code: int) -> httpx.HTTPStatusError:
     (httpx.ConnectTimeout("timed out"), "tcp_timeout"),
     (httpx.ConnectError("[Errno 111] Connection refused"), "tcp_refused"),
     (status_error(503), "http_503"),
+    (SchemaError("missing field"), "schema"),
 ])
 def test_classify(exc, expected):
     assert classify(exc) == expected
@@ -32,3 +33,7 @@ def test_fetch_raises_on_503():
     with pytest.raises(httpx.HTTPStatusError) as info:
         fetch(fake_client(503, {}))
     assert classify(info.value) == "http_503"
+
+def test_fetch_schema_change():
+    with pytest.raises(SchemaError):
+        fetch(fake_client(200, {"current": {"temp": -3.5}}))
