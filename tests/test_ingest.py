@@ -25,15 +25,15 @@ def fake_client(status: int, body: dict) -> httpx.Client:
     return httpx.Client(transport=httpx.MockTransport(handler))
 
 def test_fetch_happy_path():
-    row = fetch(fake_client(200, {"current": {"temperature_2m": -3.5, "wind_speed_10m": 18.0}}))
-    assert row["temp_c"] == -3.5
-    assert row["wind_kmh"] == 18.0
+    row = fetch(fake_client(200, {"current": {"temperature_2m": -3.5, "wind_speed_10m": 18.0}}), "https://api.test/weather")
+    assert row.temp_c == -3.5
+    assert row.wind_kmh == 18.0
 
 def test_fetch_raises_on_503():
     with pytest.raises(httpx.HTTPStatusError) as info:
-        fetch(fake_client(503, {}))
+        fetch(fake_client(503, {}), "https://api.test/weather")
     assert classify(info.value) == "http_503"
 
 def test_fetch_schema_change():
     with pytest.raises(SchemaError):
-        fetch(fake_client(200, {"current": {"temp": -3.5}}))
+        fetch(fake_client(200, {"current": {"temp": -3.5}}), "https://api.test/weather")

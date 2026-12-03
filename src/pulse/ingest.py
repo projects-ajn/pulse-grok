@@ -1,21 +1,10 @@
 """Pull current Toronto weather and append it to a JSONL file."""
-import json
 import os
 import time
 import httpx
-from datetime import datetime, timezone
 
-URL = os.environ.get(
-    "PULSE_URL",
-    "https://api.open-meteo.com/v1/forecast"
-    "?latitude=43.65&longitude=-79.38&current=temperature_2m,wind_speed_10m",
-)
-OUT = os.environ.get("PULSE_OUT", "data/weather.jsonl")
-INTERVAL = int(os.environ.get("PULSE_INTERVAL", "60"))
-
-
-class SchemaError(Exception):
-    """The API answered, but not in the shape we expect."""
+from pulse.config import Settings
+from pulse.models import Reading, SchemaError
 
 
 def classify(exc: Exception) -> str:
@@ -35,36 +24,28 @@ def classify(exc: Exception) -> str:
     return type(exc).__name__
 
 
-def fetch(client: httpx.Client) -> dict:
-    resp = client.get(URL)
+def fetch(client: httpx.Client, url: str) -> Reading:
+    resp = client.get(url)
     resp.raise_for_status()
-    payload = resp.json()
-    try:
-        temp_c = payload["current"]["temperature_2m"]
-        wind_kmh = payload["current"]["wind_speed_10m"]
-    except (KeyError, TypeError) as exc:
-        raise SchemaError(f"missing field {exc}") from exc
-    return {
-        "ingested_at": datetime.now(timezone.utc).isoformat(),
-        "temp_c": temp_c,
-        "wind_kmh": wind_kmh,
-    }
+    return Reading.from_api(resp.json())
+
 
 def main() -> None:
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    settings = Settings.from_env()
+    os.makedirs(os.path.dirname(settings.out), exist_ok=True)
     print(f"pulse ingest started, pid={os.getpid()}", flush=True)
     with httpx.Client(timeout=httpx.Timeout(10, connect=3)) as client:
         while True:
             try:
-                row = fetch(client)
+                row = fetch(client, settings.url)
             except (httpx.HTTPError, SchemaError) as exc:
                 print(f"fetch failed layer={classify(exc)} err={exc}", flush=True)
-                time.sleep(INTERVAL)
+                time.sleep(settings.interval)
                 continue
-            with open(OUT, "a") as f:
-                f.write(json.dumps(row) + "\n")
+            with open(settings.out, "a") as f:
+                f.write(row.to_json() + "\n")
             print(f"wrote {row}", flush=True)
-            time.sleep(INTERVAL)
+            time.sleep(settings.interval)
 
 
 if __name__ == "__main__":
