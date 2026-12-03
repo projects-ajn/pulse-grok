@@ -2,6 +2,7 @@ services:
   ingest:
     build: .
     image: pulse:0.3
+    command: ["python", "-m", "pulse.aio"]
     environment:
       PULSE_INTERVAL: "10"
     volumes:
