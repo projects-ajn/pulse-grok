@@ -1,0 +1,58 @@
+"""Read-only HTTP API over pulse readings."""
+import json
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import FastAPI, HTTPException, Query
+from pydantic import BaseModel
+
+from pulse.config import CITIES, Settings
+
+app = FastAPI(title="pulse")
+settings = Settings.from_env()
+
+
+class ReadingOut(BaseModel):
+    """The public contract. Change this on purpose, never by accident."""
+    ingested_at: str
+    city: str
+    temp_c: float
+    wind_kmh: float
+
+
+def load(city: str) -> list[ReadingOut]:
+    path = Path(settings.out)
+    if not path.exists():
+        return []
+    rows: list[ReadingOut] = []
+    with path.open() as f:
+        for line in f:
+            row = json.loads(line)
+            if row.get("city") == city:  # lines from before Lesson 7 have no city, so they're skipped
+                rows.append(ReadingOut(**row))
+    return rows
+
+
+def require_city(city: str) -> None:
+    if city not in CITIES:
+        raise HTTPException(status_code=404, detail=f"unknown city {city!r}")
+
+
+@app.get("/cities")
+def list_cities() -> list[str]:
+    return sorted(CITIES)
+
+
+@app.get("/cities/{city}/readings")
+def readings(city: str, limit: Annotated[int, Query(ge=1, le=500)] = 10) -> list[ReadingOut]:
+    require_city(city)
+    return load(city)[-limit:][::-1]  # newest first
+
+
+@app.get("/cities/{city}/readings/latest")
+def latest(city: str) -> ReadingOut:
+    require_city(city)
+    rows = load(city)
+    if not rows:
+        raise HTTPException(status_code=404, detail=f"no readings yet for {city}")
+    return rows[-1]
