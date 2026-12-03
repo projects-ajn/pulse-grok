@@ -1,7 +1,8 @@
 import httpx
 import pytest
 
-from pulse.ingest import SchemaError, classify, fetch
+from pulse.ingest import classify, fetch
+from pulse.models import SchemaError
 
 REQ = httpx.Request("GET", "https://api.test/weather")
 
@@ -37,3 +38,8 @@ def test_fetch_raises_on_503():
 def test_fetch_schema_change():
     with pytest.raises(SchemaError):
         fetch(fake_client(200, {"current": {"temp": -3.5}}), "https://api.test/weather")
+
+def test_fetch_rejects_string_temperature():
+    with pytest.raises(SchemaError):
+        fetch(fake_client(200, {"current": {"temperature_2m": "n/a", "wind_speed_10m": 18.0}}),
+              "https://api.test/weather")
