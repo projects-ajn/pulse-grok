@@ -12,11 +12,12 @@ class SchemaError(Exception):
 @dataclass(frozen=True)
 class Reading:
     ingested_at: str
+    city: str
     temp_c: float
     wind_kmh: float
 
     @classmethod
-    def from_api(cls, payload: Any) -> "Reading":
+    def from_api(cls, payload: Any, city: str = "toronto") -> "Reading":
         try:
             temp = payload["current"]["temperature_2m"]
             wind = payload["current"]["wind_speed_10m"]
@@ -25,7 +26,7 @@ class Reading:
         for name, value in (("temperature_2m", temp), ("wind_speed_10m", wind)):
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise SchemaError(f"{name} is {type(value).__name__}, expected a number")
-        return cls(datetime.now(timezone.utc).isoformat(), float(temp), float(wind))
+        return cls(datetime.now(timezone.utc).isoformat(), city, float(temp), float(wind))
 
     def to_json(self) -> str:
         return json.dumps(asdict(self))
