@@ -98,6 +98,22 @@ def live() -> dict[str, str]:
     return {"status": "ok"}
 
 
+def last_line(path: Path, block: int = 4096) -> str | None:
+    """Read backwards from the end in small chunks until one full line is found."""
+    with path.open("rb") as f:
+        pos = f.seek(0, 2)          # jump to the end; returns the file size
+        buf = b""
+        while pos > 0:
+            step = min(block, pos)
+            pos -= step
+            f.seek(pos)
+            buf = f.read(step) + buf
+            lines = buf.rstrip(b"\n").split(b"\n")
+            if len(lines) > 1 or pos == 0:
+                return lines[-1].decode() or None
+    return None
+
+
 @app.get(
     "/health/ready",
     tags=["health"],
@@ -106,10 +122,10 @@ def live() -> dict[str, str]:
 )
 def ready() -> JSONResponse:
     path = Path(settings.out)
-    lines = path.read_text().splitlines() if path.exists() else []
-    if not lines:
+    line = last_line(path) if path.exists() else None
+    if not line:
         return JSONResponse(status_code=503, content={"status": "no_data"})
-    ts = json.loads(lines[-1])["ingested_at"]
+    ts = json.loads(line)["ingested_at"]
     age_s = (datetime.now(timezone.utc) - datetime.fromisoformat(ts)).total_seconds()
     max_age_s = settings.interval * 3
     body = {"status": "ok" if age_s <= max_age_s else "stale",
