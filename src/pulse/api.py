@@ -4,6 +4,8 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.openapi.docs import get_redoc_html
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from pulse.config import CITIES, Settings
@@ -12,7 +14,17 @@ app = FastAPI(
     title="pulse",
     version="0.4.0",
     description="Weather readings for a handful of cities.",
+    redoc_url=None,
 )
+
+
+@app.get("/redoc", include_in_schema=False)
+def redoc() -> HTMLResponse:
+    return get_redoc_html(
+        openapi_url="/openapi.json",
+        title="pulse - ReDoc",
+        redoc_js_url="https://cdn.jsdelivr.net/npm/redoc@2.1.5/bundles/redoc.standalone.js",
+    )
 
 settings = Settings.from_env()
 

@@ -7,6 +7,13 @@ from fastapi.testclient import TestClient
 from pulse import api
 
 
+def test_redoc_pins_redoc_2_1_5() -> None:
+    response = TestClient(api.app).get("/redoc")
+    assert response.status_code == 200
+    assert "redoc@2.1.5/bundles/redoc.standalone.js" in response.text
+    assert "redoc@next" not in response.text
+
+
 def test_latest_404_and_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     out = tmp_path / "weather.jsonl"
     rows = [
