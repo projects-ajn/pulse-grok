@@ -1,11 +1,12 @@
 """Read-only HTTP API over pulse readings."""
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.openapi.docs import get_redoc_html
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from pulse.config import CITIES, Settings
@@ -90,3 +91,27 @@ def latest(city: str) -> ReadingOut:
     if not rows:
         raise HTTPException(status_code=404, detail=f"no readings yet for {city}")
     return rows[-1]
+
+
+@app.get("/health/live", tags=["health"], summary="Is the process up?")
+def live() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get(
+    "/health/ready",
+    tags=["health"],
+    summary="Is the data fresh enough to serve?",
+    responses={503: {"description": "No data yet, or data is stale"}},
+)
+def ready() -> JSONResponse:
+    path = Path(settings.out)
+    lines = path.read_text().splitlines() if path.exists() else []
+    if not lines:
+        return JSONResponse(status_code=503, content={"status": "no_data"})
+    ts = json.loads(lines[-1])["ingested_at"]
+    age_s = (datetime.now(timezone.utc) - datetime.fromisoformat(ts)).total_seconds()
+    max_age_s = settings.interval * 3
+    body = {"status": "ok" if age_s <= max_age_s else "stale",
+            "newest_reading_age_s": round(age_s), "max_age_s": max_age_s}
+    return JSONResponse(status_code=200 if age_s <= max_age_s else 503, content=body)
