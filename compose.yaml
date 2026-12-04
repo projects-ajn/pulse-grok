@@ -3,8 +3,7 @@ services:
     build: .
     image: pulse:0.4
     command: ["python", "-m", "pulse.aio"]
-    environment:
-      PULSE_INTERVAL: "10"
+    env_file: .env
     volumes:
       - ./data:/app/data
     restart: unless-stopped
@@ -13,6 +12,7 @@ services:
     build: .
     image: pulse:0.4
     command: ["uvicorn", "pulse.api:app", "--host", "0.0.0.0", "--port", "8000"]
+    env_file: .env
     volumes:
       - ./data:/app/data:ro   # the API only reads; ingest is the only writer
     ports:
