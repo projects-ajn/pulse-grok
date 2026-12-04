@@ -43,18 +43,35 @@ def require_city(city: str) -> None:
         raise HTTPException(status_code=404, detail=f"unknown city {city!r}")
 
 
-@app.get("/cities")
+@app.get(
+    "/cities",
+    tags=["cities"],
+    summary="List known cities",
+    description="City ids the API will accept, lowercase.",
+)
 def list_cities() -> list[str]:
     return sorted(CITIES)
 
 
-@app.get("/cities/{city}/readings")
+@app.get(
+    "/cities/{city}/readings",
+    tags=["readings"],
+    summary="List readings for one city",
+    description="Newest first. Use limit to cap how many come back.",
+    responses={404: {"description": "Unknown city"}},
+)
 def readings(city: str, limit: Annotated[int, Query(ge=1, le=500)] = 10) -> list[ReadingOut]:
     require_city(city)
     return load(city)[-limit:][::-1]  # newest first
 
 
-@app.get("/cities/{city}/readings/latest")
+@app.get(
+    "/cities/{city}/readings/latest",
+    tags=["readings"],
+    summary="Latest reading for one city",
+    description="The most recently ingested reading for this city.",
+    responses={404: {"description": "Unknown city, or no readings yet"}},
+)
 def latest(city: str) -> ReadingOut:
     require_city(city)
     rows = load(city)
