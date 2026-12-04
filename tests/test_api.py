@@ -55,6 +55,17 @@ def test_ready_503_when_newest_reading_is_stale(tmp_path: Path, monkeypatch: pyt
     assert body.json()["newest_reading_age_s"] > 180
 
 
+def test_ready_goes_stale(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    out = tmp_path / "weather.jsonl"
+    out.write_text(json.dumps({"ingested_at": "2020-01-01T00:00:00+00:00", "city": "toronto",
+                               "temp_c": 1.0, "wind_kmh": 1.0}) + "\n")
+    monkeypatch.setattr(api, "settings", api.Settings(url="", out=str(out), interval=10, cities=("toronto",)))
+    client = TestClient(api.app)
+    assert client.get("/health/live").status_code == 200
+    assert client.get("/health/ready").status_code == 503
+    assert client.get("/health/ready").json()["status"] == "stale"
+
+
 def test_latest_404_and_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     out = tmp_path / "weather.jsonl"
     rows = [
