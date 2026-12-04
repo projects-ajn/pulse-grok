@@ -4,20 +4,25 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from pulse.config import CITIES, Settings
 
-app = FastAPI(title="pulse")
+app = FastAPI(
+    title="pulse",
+    version="0.4.0",
+    description="Weather readings for a handful of cities.",
+)
+
 settings = Settings.from_env()
 
 
 class ReadingOut(BaseModel):
     """The public contract. Change this on purpose, never by accident."""
-    ingested_at: str
-    city: str
-    temp_c: float
-    wind_kmh: float
+    ingested_at: str = Field(description="When the reading was ingested, as an ISO-8601 timestamp", examples=["2026-12-02T02:00:00+00:00"])
+    city: str = Field(description="City id, lowercase", examples=["toronto"])
+    temp_c: float = Field(description="Temperature in °C", examples=[-3.5])
+    wind_kmh: float = Field(description="Wind speed in km/h", examples=[12.0])
 
 
 def load(city: str) -> list[ReadingOut]:
