@@ -40,11 +40,23 @@ class ReadingOut(BaseModel):
     age_s: int | None = Field(default=None, description="Seconds between the measurement and this response", examples=[240])
 
 
+def as_utc(stamp: str) -> datetime:
+    """Parse an ISO timestamp; one with no zone (like observed_at) is UTC."""
+    at = datetime.fromisoformat(stamp)
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+
+def to_reading(row: dict[str, Any]) -> ReadingOut:
+    observed = row.get("observed_at")
+    age = round((datetime.now(timezone.utc) - as_utc(observed)).total_seconds()) if observed else None
+    return ReadingOut(**row, age_s=age)
+
+
 def load(city: str, limit: int) -> list[ReadingOut]:
     path = settings.city_path(city)
     if not path.exists():
         return []
-    return [ReadingOut(**json.loads(line)) for line in tail_lines(path, limit)]
+    return [to_reading(json.loads(line)) for line in tail_lines(path, limit)]
 
 
 def require_city(city: str) -> None:
