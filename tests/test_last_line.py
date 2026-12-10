@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pulse.api import last_line
+from pulse.api import last_line, tail_lines
 
 
 def test_last_line_empty(tmp_path: Path) -> None:
@@ -26,3 +26,10 @@ def test_last_line_longer_than_block(tmp_path: Path) -> None:
     line = "0123456789abcdef"
     path.write_bytes(f"ab\n{line}\n".encode())
     assert last_line(path, block=8) == line
+
+
+def test_tail_lines_crosses_blocks(tmp_path: Path) -> None:
+    p = tmp_path / "t.jsonl"
+    p.write_text("".join(f"line-{i}\n" for i in range(100)), newline="\n")
+    assert tail_lines(p, 3, block=8) == ["line-97", "line-98", "line-99"]
+    assert tail_lines(p, 500) == [f"line-{i}" for i in range(100)]

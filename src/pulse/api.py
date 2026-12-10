@@ -38,17 +38,29 @@ class ReadingOut(BaseModel):
     wind_kmh: float = Field(description="Wind speed in km/h", examples=[12.0])
 
 
-def load(city: str) -> list[ReadingOut]:
-    path = Path(settings.out)
+def tail_lines(path: Path, n: int, block: int = 4096) -> list[str]:
+    """Last n lines, oldest first, reading backwards from the end."""
+    with path.open("rb") as f:
+        pos = f.seek(0, 2)
+        buf = b""
+        while pos > 0 and buf.count(b"\n") <= n:
+            step = min(block, pos)
+            pos -= step
+            f.seek(pos)
+            buf = f.read(step) + buf
+    return [line.decode() for line in buf.split(b"\n") if line][-n:]
+
+
+def last_line(path: Path, block: int = 4096) -> str | None:
+    lines = tail_lines(path, 1, block)
+    return lines[0] if lines else None
+
+
+def load(city: str, limit: int) -> list[ReadingOut]:
+    path = settings.city_path(city)
     if not path.exists():
         return []
-    rows: list[ReadingOut] = []
-    with path.open() as f:
-        for line in f:
-            row = json.loads(line)
-            if row.get("city") == city:  # lines from before Lesson 7 have no city, so they're skipped
-                rows.append(ReadingOut(**row))
-    return rows
+    return [ReadingOut(**json.loads(line)) for line in tail_lines(path, limit)]
 
 
 def require_city(city: str) -> None:
@@ -75,7 +87,7 @@ def list_cities() -> list[str]:
 )
 def readings(city: str, limit: Annotated[int, Query(ge=1, le=500)] = 10) -> list[ReadingOut]:
     require_city(city)
-    return load(city)[-limit:][::-1]  # newest first
+    return load(city, limit)[::-1]  # newest first
 
 
 @app.get(
@@ -87,7 +99,7 @@ def readings(city: str, limit: Annotated[int, Query(ge=1, le=500)] = 10) -> list
 )
 def latest(city: str) -> ReadingOut:
     require_city(city)
-    rows = load(city)
+    rows = load(city, 1)
     if not rows:
         raise HTTPException(status_code=404, detail=f"no readings yet for {city}")
     return rows[-1]
@@ -98,22 +110,6 @@ def live() -> dict[str, str]:
     return {"status": "ok"}
 
 
-def last_line(path: Path, block: int = 4096) -> str | None:
-    """Read backwards from the end in small chunks until one full line is found."""
-    with path.open("rb") as f:
-        pos = f.seek(0, 2)          # jump to the end; returns the file size
-        buf = b""
-        while pos > 0:
-            step = min(block, pos)
-            pos -= step
-            f.seek(pos)
-            buf = f.read(step) + buf
-            lines = buf.rstrip(b"\n").split(b"\n")
-            if len(lines) > 1 or pos == 0:
-                return lines[-1].decode() or None
-    return None
-
-
 @app.get(
     "/health/ready",
     tags=["health"],
@@ -121,12 +117,15 @@ def last_line(path: Path, block: int = 4096) -> str | None:
     responses={503: {"description": "No data yet, or data is stale"}},
 )
 def ready() -> JSONResponse:
-    path = Path(settings.out)
-    line = last_line(path) if path.exists() else None
-    if not line:
+    stamps = []
+    for city in settings.cities:
+        path = settings.city_path(city)
+        line = last_line(path) if path.exists() else None
+        if line:
+            stamps.append(datetime.fromisoformat(json.loads(line)["ingested_at"]))
+    if not stamps:
         return JSONResponse(status_code=503, content={"status": "no_data"})
-    ts = json.loads(line)["ingested_at"]
-    age_s = (datetime.now(timezone.utc) - datetime.fromisoformat(ts)).total_seconds()
+    age_s = (datetime.now(timezone.utc) - max(stamps)).total_seconds()
     max_age_s = settings.interval * 3
     body = {"status": "ok" if age_s <= max_age_s else "stale",
             "newest_reading_age_s": round(age_s), "max_age_s": max_age_s}

@@ -1,6 +1,7 @@
 """Runtime settings, read once from the environment."""
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 DEFAULT_URL = (
     "https://api.open-meteo.com/v1/forecast"
@@ -29,6 +30,10 @@ class Settings:
     out: str
     interval: int
     cities: tuple[str, ...]
+    data_dir: str = "data"
+
+    def city_path(self, city: str) -> Path:
+        return Path(self.data_dir) / f"{city}.jsonl"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -37,4 +42,5 @@ class Settings:
             out=os.environ.get("PULSE_OUT", "data/weather.jsonl"),
             interval=int(os.environ.get("PULSE_INTERVAL", "60")),
             cities=tuple(os.environ.get("PULSE_CITIES", ",".join(CITIES)).split(",")),
+            data_dir=os.environ.get("PULSE_DATA_DIR", "data"),
         )
