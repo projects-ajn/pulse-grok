@@ -1,5 +1,6 @@
 """Fetch every city at once with one shared AsyncClient."""
 import asyncio
+import logging
 import os
 import sys
 import time
@@ -8,7 +9,10 @@ import httpx
 
 from pulse.config import Settings, city_url
 from pulse.ingest import classify
+from pulse.log import setup
 from pulse.models import Reading
+
+log = logging.getLogger("pulse.ingest")
 
 TIMEOUT = httpx.Timeout(10, connect=3)
 
@@ -28,20 +32,22 @@ async def fetch_all(
 
 async def run(settings: Settings) -> None:
     os.makedirs(settings.data_dir, exist_ok=True)
-    print(f"pulse aio started, cities={','.join(settings.cities)}", flush=True)
+    log.info("ingest_started", extra={"cities": list(settings.cities), "interval_s": settings.interval})
     async with httpx.AsyncClient(timeout=TIMEOUT) as client:
         while True:
+            t0 = time.perf_counter()
             results = await fetch_all(client, settings.cities)
             for city, r in zip(settings.cities, results):
                 if isinstance(r, Reading):
                     with settings.city_path(city).open("a") as f:
                         f.write(r.to_json() + "\n")
                 elif isinstance(r, Exception):
-                    print(f"fetch failed city={city} layer={classify(r)} err={r}", flush=True)
+                    log.warning("fetch_failed", extra={"city": city, "layer": classify(r), "error": str(r)})
                 else:
                     raise r
             ok = sum(isinstance(r, Reading) for r in results)
-            print(f"wrote {ok}/{len(results)} cities", flush=True)
+            log.info("batch_written", extra={"ok": ok, "total": len(results),
+                                             "duration_ms": round((time.perf_counter() - t0) * 1000)})
             await asyncio.sleep(settings.interval)
 
 
@@ -58,6 +64,7 @@ async def compare(cities: tuple[str, ...]) -> None:
 
 
 def main() -> None:
+    setup(os.environ.get("PULSE_LOG_LEVEL", "INFO"))
     settings = Settings.from_env()
     if sys.argv[1:] == ["compare"]:
         asyncio.run(compare(settings.cities))
