@@ -76,3 +76,49 @@ def test_readings_come_from_own_city_file(tmp_path: Path, monkeypatch: pytest.Mo
     (tmp_path / "toronto.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     body = TestClient(api.app).get("/cities/toronto/readings?limit=3").json()
     assert [r["temp_c"] for r in body] == [49.0, 48.0, 47.0]
+
+
+def write_rows(tmp_path: Path, observed: list[str]) -> None:
+    rows = [{"ingested_at": "2026-12-10T00:00:00+00:00", "city": "toronto", "temp_c": 1.0,
+             "wind_kmh": 2.0, "observed_at": o} for o in observed]
+    (tmp_path / "toronto.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+
+def test_latest_reports_data_age(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    use(tmp_path, monkeypatch)
+    ten_min_ago = (datetime.now(timezone.utc) - timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M")
+    write_rows(tmp_path, [ten_min_ago])
+    body = TestClient(api.app).get("/cities/toronto/readings/latest").json()
+    assert body["observed_at"] == ten_min_ago
+    assert 540 <= body["age_s"] <= 660
+
+
+def test_old_rows_without_observed_at_have_no_age(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    use(tmp_path, monkeypatch)
+    (tmp_path / "toronto.jsonl").write_text(json.dumps({"ingested_at": "2026-12-02T01:00:00+00:00",
+                                                        "city": "toronto", "temp_c": 1.0, "wind_kmh": 2.0}) + "\n")
+    body = TestClient(api.app).get("/cities/toronto/readings/latest").json()
+    assert body["observed_at"] is None and body["age_s"] is None
+
+
+def test_min_observed_at_refuses_an_older_copy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    use(tmp_path, monkeypatch)
+    write_rows(tmp_path, ["2026-12-10T02:30"])
+    r = TestClient(api.app).get("/cities/toronto/readings/latest?min_observed_at=2026-12-10T02:45")
+    assert r.status_code == 409
+    assert r.json()["detail"] == {"error": "behind", "have": "2026-12-10T02:30", "wanted": "2026-12-10T02:45"}
+
+
+def test_min_observed_at_accepts_same_or_newer_copy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    use(tmp_path, monkeypatch)
+    write_rows(tmp_path, ["2026-12-10T02:30", "2026-12-10T02:45"])
+    client = TestClient(api.app)
+    assert client.get("/cities/toronto/readings/latest?min_observed_at=2026-12-10T02:45").status_code == 200
+    assert client.get("/cities/toronto/readings/latest?min_observed_at=2026-12-10T02:00").status_code == 200
+
+
+def test_min_observed_at_must_be_a_timestamp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    use(tmp_path, monkeypatch)
+    write_rows(tmp_path, ["2026-12-10T02:30"])
+    r = TestClient(api.app).get("/cities/toronto/readings/latest?min_observed_at=yesterday")
+    assert r.status_code == 422
