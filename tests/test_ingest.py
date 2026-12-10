@@ -26,7 +26,7 @@ def fake_client(status: int, body: dict) -> httpx.Client:
     return httpx.Client(transport=httpx.MockTransport(handler))
 
 def test_fetch_happy_path():
-    row = fetch(fake_client(200, {"current": {"temperature_2m": -3.5, "wind_speed_10m": 18.0}}), "https://api.test/weather")
+    row = fetch(fake_client(200, {"current": {"temperature_2m": -3.5, "wind_speed_10m": 18.0, "time": "2026-12-09T02:30"}}), "https://api.test/weather")
     assert row.temp_c == -3.5
     assert row.wind_kmh == 18.0
 

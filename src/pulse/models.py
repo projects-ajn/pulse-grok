@@ -15,18 +15,20 @@ class Reading:
     city: str
     temp_c: float
     wind_kmh: float
+    observed_at: str
 
     @classmethod
     def from_api(cls, payload: Any, city: str = "toronto") -> "Reading":
         try:
             temp = payload["current"]["temperature_2m"]
             wind = payload["current"]["wind_speed_10m"]
+            observed = payload["current"]["time"]
         except (KeyError, TypeError) as exc:
             raise SchemaError(f"missing field {exc}") from exc
         for name, value in (("temperature_2m", temp), ("wind_speed_10m", wind)):
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise SchemaError(f"{name} is {type(value).__name__}, expected a number")
-        return cls(datetime.now(timezone.utc).isoformat(), city, float(temp), float(wind))
+        return cls(datetime.now(timezone.utc).isoformat(), city, float(temp), float(wind), str(observed))
 
     def to_json(self) -> str:
         return json.dumps(asdict(self))
