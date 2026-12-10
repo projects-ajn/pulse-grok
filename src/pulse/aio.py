@@ -1,9 +1,11 @@
 """Fetch every city at once with one shared AsyncClient."""
 import asyncio
+import json
 import logging
 import os
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
@@ -12,6 +14,7 @@ from pulse.config import Settings, city_url
 from pulse.ingest import classify
 from pulse.log import setup
 from pulse.models import Reading
+from pulse.store import last_line
 
 log = logging.getLogger("pulse.ingest")
 
@@ -44,10 +47,32 @@ def write_new(data_dir: str, readings: list[Reading], last_seen: dict[str, str])
     return written
 
 
+def seed_last_seen(settings: Settings) -> dict[str, str]:
+    """Rebuild last_seen from the newest line of each city file (replay the log)."""
+    seen: dict[str, str] = {}
+    for city in settings.cities:
+        path = settings.city_path(city)
+        line = last_line(path) if path.exists() else None
+        if line:
+            row = json.loads(line)
+            if "observed_at" in row:  # rows from before Lesson 11 don't have it
+                seen[city] = row["observed_at"]
+    return seen
+
+
+def beat(settings: Settings) -> None:
+    """Record 'the loop ran and the source answered', separate from 'data changed'."""
+    path = settings.heartbeat_path()
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"beat_at": datetime.now(timezone.utc).isoformat()}))
+    tmp.replace(path)  # swap in one step, so the API never reads a half-written file
+
+
 async def run(settings: Settings) -> None:
     os.makedirs(settings.data_dir, exist_ok=True)
-    log.info("ingest_started", extra={"cities": list(settings.cities), "interval_s": settings.interval})
-    last_seen: dict[str, str] = {}
+    last_seen = seed_last_seen(settings)  # rebuild memory before the first batch
+    log.info("ingest_started", extra={"cities": list(settings.cities),
+                                      "interval_s": settings.interval, "seeded": len(last_seen)})
     async with httpx.AsyncClient(timeout=TIMEOUT) as client:
         while True:
             t0 = time.perf_counter()
@@ -64,6 +89,8 @@ async def run(settings: Settings) -> None:
             log.info("batch_written", extra={"new": new, "skipped": len(readings) - new,
                                              "failed": len(results) - len(readings),
                                              "duration_ms": round((time.perf_counter() - t0) * 1000)})
+            if readings:  # at least one city answered this round
+                beat(settings)
             await asyncio.sleep(settings.interval)
 
 

@@ -96,19 +96,15 @@ def live() -> dict[str, str]:
     "/health/ready",
     tags=["health"],
     summary="Is the data fresh enough to serve?",
-    responses={503: {"description": "No data yet, or data is stale"}},
+    responses={503: {"description": "No heartbeat yet, or ingest has stopped"}},
 )
 def ready() -> JSONResponse:
-    stamps = []
-    for city in settings.cities:
-        path = settings.city_path(city)
-        line = last_line(path) if path.exists() else None
-        if line:
-            stamps.append(datetime.fromisoformat(json.loads(line)["ingested_at"]))
-    if not stamps:
-        return JSONResponse(status_code=503, content={"status": "no_data"})
-    age_s = (datetime.now(timezone.utc) - max(stamps)).total_seconds()
+    hb = settings.heartbeat_path()
+    if not hb.exists():
+        return JSONResponse(status_code=503, content={"status": "no_heartbeat"})
+    beat_at = datetime.fromisoformat(json.loads(hb.read_text())["beat_at"])
+    age_s = (datetime.now(timezone.utc) - beat_at).total_seconds()
     max_age_s = settings.interval * 3
-    body = {"status": "ok" if age_s <= max_age_s else "stale",
-            "newest_reading_age_s": round(age_s), "max_age_s": max_age_s}
-    return JSONResponse(status_code=200 if age_s <= max_age_s else 503, content=body)
+    ok = age_s <= max_age_s
+    body = {"status": "ok" if ok else "stale", "heartbeat_age_s": round(age_s), "max_age_s": max_age_s}
+    return JSONResponse(status_code=200 if ok else 503, content=body)
