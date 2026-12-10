@@ -4,6 +4,7 @@ import logging
 import os
 import sys
 import time
+from pathlib import Path
 
 import httpx
 
@@ -30,23 +31,38 @@ async def fetch_all(
     return await asyncio.gather(*(fetch_city(client, c) for c in cities), return_exceptions=True)
 
 
+def write_new(data_dir: str, readings: list[Reading], last_seen: dict[str, str]) -> int:
+    """Append only observations we haven't written yet. Safe to call twice."""
+    written = 0
+    for r in readings:
+        if last_seen.get(r.city) == r.observed_at:
+            continue  # same observation as last time: already on disk
+        with (Path(data_dir) / f"{r.city}.jsonl").open("a") as f:
+            f.write(r.to_json() + "\n")
+        last_seen[r.city] = r.observed_at  # remember it only AFTER writing it
+        written += 1
+    return written
+
+
 async def run(settings: Settings) -> None:
     os.makedirs(settings.data_dir, exist_ok=True)
     log.info("ingest_started", extra={"cities": list(settings.cities), "interval_s": settings.interval})
+    last_seen: dict[str, str] = {}
     async with httpx.AsyncClient(timeout=TIMEOUT) as client:
         while True:
             t0 = time.perf_counter()
             results = await fetch_all(client, settings.cities)
+            readings: list[Reading] = []
             for city, r in zip(settings.cities, results):
                 if isinstance(r, Reading):
-                    with settings.city_path(city).open("a") as f:
-                        f.write(r.to_json() + "\n")
+                    readings.append(r)
                 elif isinstance(r, Exception):
                     log.warning("fetch_failed", extra={"city": city, "layer": classify(r), "error": str(r)})
                 else:
                     raise r
-            ok = sum(isinstance(r, Reading) for r in results)
-            log.info("batch_written", extra={"ok": ok, "total": len(results),
+            new = write_new(settings.data_dir, readings, last_seen)
+            log.info("batch_written", extra={"new": new, "skipped": len(readings) - new,
+                                             "failed": len(results) - len(readings),
                                              "duration_ms": round((time.perf_counter() - t0) * 1000)})
             await asyncio.sleep(settings.interval)
 
