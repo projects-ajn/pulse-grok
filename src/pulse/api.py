@@ -1,7 +1,7 @@
 """Read-only HTTP API over pulse readings."""
 import json
 from datetime import datetime, timezone
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.openapi.docs import get_redoc_html
@@ -36,6 +36,8 @@ class ReadingOut(BaseModel):
     city: str = Field(description="City id, lowercase", examples=["toronto"])
     temp_c: float = Field(description="Temperature in °C", examples=[-3.5])
     wind_kmh: float = Field(description="Wind speed in km/h", examples=[12.0])
+    observed_at: str | None = Field(default=None, description="When the weather was measured (UTC); null on rows from before Lesson 11", examples=["2026-12-02T02:00"])
+    age_s: int | None = Field(default=None, description="Seconds between the measurement and this response", examples=[240])
 
 
 def load(city: str, limit: int) -> list[ReadingOut]:
