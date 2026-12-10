@@ -1,7 +1,6 @@
 """Read-only HTTP API over pulse readings."""
 import json
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Query
@@ -10,6 +9,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from pulse.config import CITIES, Settings
+from pulse.store import last_line, tail_lines  # keeps tests/test_last_line.py's "from pulse.api import last_line" working
 
 app = FastAPI(
     title="pulse",
@@ -36,24 +36,6 @@ class ReadingOut(BaseModel):
     city: str = Field(description="City id, lowercase", examples=["toronto"])
     temp_c: float = Field(description="Temperature in °C", examples=[-3.5])
     wind_kmh: float = Field(description="Wind speed in km/h", examples=[12.0])
-
-
-def tail_lines(path: Path, n: int, block: int = 4096) -> list[str]:
-    """Last n lines, oldest first, reading backwards from the end."""
-    with path.open("rb") as f:
-        pos = f.seek(0, 2)
-        buf = b""
-        while pos > 0 and buf.count(b"\n") <= n:
-            step = min(block, pos)
-            pos -= step
-            f.seek(pos)
-            buf = f.read(step) + buf
-    return [line.decode() for line in buf.split(b"\n") if line][-n:]
-
-
-def last_line(path: Path, block: int = 4096) -> str | None:
-    lines = tail_lines(path, 1, block)
-    return lines[0] if lines else None
 
 
 def load(city: str, limit: int) -> list[ReadingOut]:

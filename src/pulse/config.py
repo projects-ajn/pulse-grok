@@ -35,6 +35,9 @@ class Settings:
     def city_path(self, city: str) -> Path:
         return Path(self.data_dir) / f"{city}.jsonl"
 
+    def heartbeat_path(self) -> Path:
+        return Path(self.data_dir) / "_heartbeat.json"  # one definition both services share
+
     @classmethod
     def from_env(cls) -> "Settings":
         return cls(
