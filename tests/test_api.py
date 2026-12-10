@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -20,49 +21,36 @@ def test_live_reports_process_up() -> None:
     assert response.json() == {"status": "ok"}
 
 
-def test_ready_503_when_no_readings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(api, "settings", api.Settings(url="", out="", interval=60, cities=("toronto",), data_dir=str(tmp_path)))
-    response = TestClient(api.app).get("/health/ready")
-    assert response.status_code == 503
-    assert response.json() == {"status": "no_data"}
+def use(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(api, "settings", api.Settings(
+        url="", out="", interval=60, cities=("toronto",), data_dir=str(tmp_path)))
 
 
-def test_ready_ok_when_newest_reading_is_fresh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from datetime import datetime, timedelta, timezone
-
-    out = tmp_path / "toronto.jsonl"
-    fresh = (datetime.now(timezone.utc) - timedelta(seconds=10)).isoformat()
-    out.write_text(json.dumps({"ingested_at": fresh, "city": "toronto", "temp_c": 1.0, "wind_kmh": 2.0}) + "\n")
-    monkeypatch.setattr(api, "settings", api.Settings(url="", out=str(out), interval=60, cities=("toronto",), data_dir=str(tmp_path)))
-    body = TestClient(api.app).get("/health/ready")
-    assert body.status_code == 200
-    assert body.json()["status"] == "ok"
-    assert body.json()["max_age_s"] == 180
-    assert 0 <= body.json()["newest_reading_age_s"] <= 180
+def beat(tmp_path: Path, seconds_ago: int) -> None:
+    at = datetime.now(timezone.utc) - timedelta(seconds=seconds_ago)
+    (tmp_path / "_heartbeat.json").write_text(json.dumps({"beat_at": at.isoformat()}))
 
 
-def test_ready_503_when_newest_reading_is_stale(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    out = tmp_path / "toronto.jsonl"
-    out.write_text(
-        json.dumps({"ingested_at": "2020-01-01T00:00:00+00:00", "city": "toronto", "temp_c": 1.0, "wind_kmh": 2.0}) + "\n"
-    )
-    monkeypatch.setattr(api, "settings", api.Settings(url="", out=str(out), interval=60, cities=("toronto",), data_dir=str(tmp_path)))
-    body = TestClient(api.app).get("/health/ready")
-    assert body.status_code == 503
-    assert body.json()["status"] == "stale"
-    assert body.json()["max_age_s"] == 180
-    assert body.json()["newest_reading_age_s"] > 180
+def test_ready_503_without_heartbeat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    use(tmp_path, monkeypatch)
+    r = TestClient(api.app).get("/health/ready")
+    assert r.status_code == 503 and r.json() == {"status": "no_heartbeat"}
 
 
-def test_ready_goes_stale(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    out = tmp_path / "toronto.jsonl"
-    out.write_text(json.dumps({"ingested_at": "2020-01-01T00:00:00+00:00", "city": "toronto",
-                               "temp_c": 1.0, "wind_kmh": 1.0}) + "\n")
-    monkeypatch.setattr(api, "settings", api.Settings(url="", out=str(out), interval=10, cities=("toronto",), data_dir=str(tmp_path)))
-    client = TestClient(api.app)
-    assert client.get("/health/live").status_code == 200
-    assert client.get("/health/ready").status_code == 503
-    assert client.get("/health/ready").json()["status"] == "stale"
+def test_ready_ok_when_heartbeat_fresh_even_if_data_old(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    use(tmp_path, monkeypatch)
+    beat(tmp_path, 10)                      # heartbeat 10 s old: fresh
+    (tmp_path / "toronto.jsonl").write_text(json.dumps({"ingested_at": "2020-01-01T00:00:00+00:00",
+                                                        "city": "toronto", "temp_c": 1.0, "wind_kmh": 1.0}) + "\n")
+    r = TestClient(api.app).get("/health/ready")   # old data, but ready should still be 200
+    assert r.status_code == 200 and r.json()["status"] == "ok"
+
+
+def test_ready_503_when_heartbeat_stale(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    use(tmp_path, monkeypatch)
+    beat(tmp_path, 1000)                    # heartbeat 1000 s old, limit is 180
+    r = TestClient(api.app).get("/health/ready")
+    assert r.status_code == 503 and r.json()["status"] == "stale" and r.json()["max_age_s"] == 180
 
 
 def test_latest_404_and_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
