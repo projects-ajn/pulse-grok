@@ -90,15 +90,27 @@ def readings(city: str, limit: Annotated[int, Query(ge=1, le=500)] = 10) -> list
     "/cities/{city}/readings/latest",
     tags=["readings"],
     summary="Latest reading for one city",
-    description="The most recently ingested reading for this city.",
-    responses={404: {"description": "Unknown city, or no readings yet"}},
+    description="The most recently ingested reading for this city. Pass min_observed_at (a timestamp you have already seen) to refuse anything older.",
+    responses={
+        404: {"description": "Unknown city, or no readings yet"},
+        409: {"description": "This copy is older than min_observed_at"},
+    },
 )
-def latest(city: str) -> ReadingOut:
+def latest(city: str, min_observed_at: str | None = None) -> ReadingOut:
     require_city(city)
     rows = load(city, 1)
     if not rows:
         raise HTTPException(status_code=404, detail=f"no readings yet for {city}")
-    return rows[-1]
+    row = rows[-1]
+    if min_observed_at is not None:
+        try:
+            wanted = as_utc(min_observed_at)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="min_observed_at must be an ISO timestamp")
+        if row.observed_at is None or as_utc(row.observed_at) < wanted:
+            raise HTTPException(status_code=409, detail={
+                "error": "behind", "have": row.observed_at, "wanted": min_observed_at})
+    return row
 
 
 @app.get("/health/live", tags=["health"], summary="Is the process up?")
