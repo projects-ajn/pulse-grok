@@ -25,3 +25,22 @@ services:
       - ./data:/srv:ro        # read-only: the file server can't corrupt your raw data
     ports:
       - "0.0.0.0:8080:8000"
+
+  db:
+    image: postgres:17.12
+    environment:
+      POSTGRES_USER: pulse
+      POSTGRES_PASSWORD: pulse
+      POSTGRES_DB: pulse
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pulse -d pulse"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  pgdata:
