@@ -17,6 +17,13 @@ services:
       - ./data:/app/data:ro   # the API only reads; ingest is the only writer
     ports:
       - "0.0.0.0:8000:8000"
+    environment:
+      PULSE_REDIS_URL: redis://cache:6379/0
+    depends_on:
+      - cache
+
+  cache:
+    image: redis:7.4.12-alpine
 
   files:
     image: python:3.12-slim
