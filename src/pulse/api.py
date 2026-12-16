@@ -3,11 +3,12 @@ import json
 from datetime import datetime, timezone
 from typing import Annotated, Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.openapi.docs import get_redoc_html
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
+from pulse import cache
 from pulse.config import CITIES, Settings
 from pulse.store import last_line, tail_lines  # keeps tests/test_last_line.py's "from pulse.api import last_line" working
 
@@ -96,12 +97,19 @@ def readings(city: str, limit: Annotated[int, Query(ge=1, le=500)] = 10) -> list
         409: {"description": "This copy is older than min_observed_at"},
     },
 )
-def latest(city: str, min_observed_at: str | None = None) -> ReadingOut:
+def latest(city: str, response: Response, min_observed_at: str | None = None) -> ReadingOut:
     require_city(city)
-    rows = load(city, 1)
-    if not rows:
-        raise HTTPException(status_code=404, detail=f"no readings yet for {city}")
-    row = rows[-1]
+    cached, status = cache.get_latest(city)
+    if cached is not None:
+        row = to_reading(cached)  # age_s is recomputed now, never cached
+    else:
+        rows = load(city, 1)
+        if not rows:
+            raise HTTPException(status_code=404, detail=f"no readings yet for {city}")
+        row = rows[-1]
+        if status == "miss":
+            cache.put_latest(city, row.model_dump(exclude={"age_s"}))
+    response.headers["X-Cache"] = status
     if min_observed_at is not None:
         try:
             wanted = as_utc(min_observed_at)
