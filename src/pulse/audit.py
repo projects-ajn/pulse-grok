@@ -1,5 +1,6 @@
 """Check stored readings for repeats and attach city details."""
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -36,3 +37,47 @@ def duplicate_observations(rows: list[dict[str, Any]]) -> dict[str, int]:
 def with_province(rows: list[dict[str, Any]], provinces: dict[str, str]) -> list[dict[str, Any]]:
     """Hash join: look each row's city up in the provinces dict."""
     return [{**row, "province": provinces.get(row["city"])} for row in rows]
+
+
+def find_gaps(
+    rows: list[dict[str, Any]], max_gap_min: float = 20
+) -> list[tuple[str, str, float]]:
+    """Pairs of neighbouring readings more than max_gap_min minutes apart."""
+    timed = [r for r in rows if r.get("observed_at")]
+    gaps: list[tuple[str, str, float]] = []
+    for prev, cur in zip(timed, timed[1:]):
+        minutes = (
+            datetime.fromisoformat(cur["observed_at"])
+            - datetime.fromisoformat(prev["observed_at"])
+        ).total_seconds() / 60
+        if minutes > max_gap_min:
+            gaps.append((prev["observed_at"], cur["observed_at"], minutes))
+    return gaps
+
+
+def rolling_avg(values: list[float], k: int) -> list[float]:
+    """Average of every run of k neighbouring values, sliding one step at a time."""
+    if k < 1 or len(values) < k:
+        return []
+    total = sum(values[:k])
+    out = [round(total / k, 2)]
+    for right in range(k, len(values)):
+        total += values[right] - values[right - k]
+        out.append(round(total / k, 2))
+    return out
+
+
+def merge_by_time(
+    a: list[dict[str, Any]], b: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Merge two lists already sorted by observed_at into one sorted list."""
+    i = j = 0
+    out: list[dict[str, Any]] = []
+    while i < len(a) and j < len(b):
+        if a[i].get("observed_at", "") <= b[j].get("observed_at", ""):
+            out.append(a[i])
+            i += 1
+        else:
+            out.append(b[j])
+            j += 1
+    return out + a[i:] + b[j:]
