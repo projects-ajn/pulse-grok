@@ -1,4 +1,11 @@
-from pulse.audit import PROVINCES, duplicate_observations, with_province
+from pulse.audit import (
+    PROVINCES,
+    duplicate_observations,
+    find_gaps,
+    merge_by_time,
+    rolling_avg,
+    with_province,
+)
 
 
 def row(city: str, observed: str | None) -> dict:
@@ -29,3 +36,40 @@ def test_join_attaches_province() -> None:
 def test_join_leaves_unknown_city_empty() -> None:
     joined = with_province([row("atlantis", "a")], PROVINCES)
     assert joined[0]["province"] is None
+
+
+def timed(observed: str, temp: float = 1.0, city: str = "toronto") -> dict:
+    return {"city": city, "temp_c": temp, "observed_at": observed}
+
+
+def test_no_gaps_when_readings_are_15_min_apart() -> None:
+    rows = [timed("2026-12-18T10:00"), timed("2026-12-18T10:15"), timed("2026-12-18T10:30")]
+    assert find_gaps(rows) == []
+
+
+def test_finds_a_gap() -> None:
+    rows = [timed("2026-12-18T10:00"), timed("2026-12-18T10:15"), timed("2026-12-18T11:00")]
+    assert find_gaps(rows) == [("2026-12-18T10:15", "2026-12-18T11:00", 45.0)]
+
+
+def test_rolling_avg_matches_recomputing_each_window() -> None:
+    values = [-3.5, -3.1, -2.8, -2.0, -1.5, -1.9]
+    expected = [round(sum(values[i:i + 3]) / 3, 2) for i in range(len(values) - 2)]
+    assert rolling_avg(values, 3) == expected
+
+
+def test_rolling_avg_needs_enough_values() -> None:
+    assert rolling_avg([1.0, 2.0], 3) == []
+
+
+def test_merge_interleaves_by_time() -> None:
+    a = [timed("2026-12-18T10:00"), timed("2026-12-18T10:30")]
+    b = [timed("2026-12-18T10:15", city="montreal"), timed("2026-12-18T10:45", city="montreal")]
+    merged = merge_by_time(a, b)
+    assert [r["city"] for r in merged] == ["toronto", "montreal", "toronto", "montreal"]
+
+
+def test_merge_with_one_empty_list() -> None:
+    a = [timed("2026-12-18T10:00")]
+    assert merge_by_time(a, []) == a
+    assert merge_by_time([], a) == a
