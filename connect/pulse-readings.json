@@ -1,0 +1,17 @@
+{
+  "name": "pulse-readings",
+  "config": {
+    "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+    "database.hostname": "db",
+    "database.port": "5432",
+    "database.user": "pulse",
+    "database.password": "pulse",
+    "database.dbname": "pulse",
+    "topic.prefix": "pulse",
+    "table.include.list": "public.readings",
+    "plugin.name": "pgoutput",
+    "snapshot.mode": "no_data",
+    "slot.name": "pulse_readings",
+    "tombstones.on.delete": "false"
+  }
+}
