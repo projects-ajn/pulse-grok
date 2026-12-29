@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pulse-config
+data:
+  PULSE_INTERVAL: "30"
+  PULSE_DATA_DIR: "/app/data"
