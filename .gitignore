@@ -6,3 +6,4 @@ venv/
 .env
 .venv/
 out_formats/
+pulse_iceberg_catalog.db
