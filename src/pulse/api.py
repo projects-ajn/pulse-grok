@@ -123,7 +123,7 @@ def latest(city: str, response: Response, min_observed_at: str | None = None) ->
 
 @app.get("/health/live", tags=["health"], summary="Is the process up?")
 def live() -> dict[str, str]:
-    return {"status": "ok"}
+    return {"status": "broken"}
 
 
 @app.get(
