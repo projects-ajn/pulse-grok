@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Quality, tests, and data checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt pytest mypy
+      - name: Check types
+        run: python -m mypy src/pulse
+      - name: Run unit and data checks
+        run: python -m pytest -q
+
+  build:
+    name: Data contract and image smoke check
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build Docker image
+        run: docker build -t pulse:ci .
+      - name: Check the image and public data contract
+        run: |
+          docker run --rm -i --network none pulse:ci python - <<'PY'
+          import pulse.aio
+          from pulse import api
+
+          assert api.live() == {"status": "ok"}
+
+          old_row = {
+              "ingested_at": "2026-12-01T00:00:00+00:00",
+              "city": "toronto",
+              "temp_c": -3.5,
+              "wind_kmh": 18.0,
+          }
+          served = api.to_reading(old_row).model_dump()
+          expected_types = {
+              "ingested_at": str,
+              "city": str,
+              "temp_c": float,
+              "wind_kmh": float,
+          }
+          for field, expected in expected_types.items():
+              assert field in served, f"missing public field: {field}"
+              assert isinstance(served[field], expected), f"wrong type for public field: {field}"
+          assert served.get("observed_at") is None
+
+          print("container and data contract smoke test passed")
+          PY
