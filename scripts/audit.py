@@ -7,7 +7,9 @@ from pulse.audit import (
     find_gaps,
     merge_by_time,
     read_rows,
+    readings_until_warmer,
     rolling_avg,
+    sliding_max,
     with_province,
 )
 from pulse.config import Settings
@@ -25,6 +27,12 @@ for city in settings.cities:
     avgs = rolling_avg(temps, 4)
     if avgs:
         print(f"  last 4-reading avg temp: {avgs[-1]} C")
+    maxes = sliding_max(temps, 4)
+    if maxes:
+        print(f"  last 4-reading max temp: {maxes[-1]} C")
+    waits = readings_until_warmer(temps)
+    if waits:
+        print(f"  readings until warmer (last 6): {waits[-6:]}")
     if rows:
         latest.append(rows[-1])
 
