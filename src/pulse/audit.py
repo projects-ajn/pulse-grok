@@ -1,5 +1,6 @@
 """Check stored readings for repeats and attach city details."""
 import json
+from collections import deque
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -81,3 +82,32 @@ def merge_by_time(
             out.append(b[j])
             j += 1
     return out + a[i:] + b[j:]
+
+
+def readings_until_warmer(temps: list[float]) -> list[int]:
+    """For each reading, how many later readings until a strictly warmer one. 0 if none."""
+    out = [0] * len(temps)
+    waiting: list[int] = []
+    for i, temp in enumerate(temps):
+        while waiting and temps[waiting[-1]] < temp:
+            j = waiting.pop()
+            out[j] = i - j
+        waiting.append(i)
+    return out
+
+
+def sliding_max(values: list[float], k: int) -> list[float]:
+    """Maximum of every run of k neighbouring values."""
+    if k < 1 or len(values) < k:
+        return []
+    candidates: deque[int] = deque()
+    out: list[float] = []
+    for i, value in enumerate(values):
+        while candidates and candidates[0] <= i - k:
+            candidates.popleft()
+        while candidates and values[candidates[-1]] <= value:
+            candidates.pop()
+        candidates.append(i)
+        if i >= k - 1:
+            out.append(values[candidates[0]])
+    return out
