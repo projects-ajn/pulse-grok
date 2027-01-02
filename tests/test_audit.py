@@ -3,7 +3,9 @@ from pulse.audit import (
     duplicate_observations,
     find_gaps,
     merge_by_time,
+    readings_until_warmer,
     rolling_avg,
+    sliding_max,
     with_province,
 )
 
@@ -73,3 +75,30 @@ def test_merge_with_one_empty_list() -> None:
     a = [timed("2026-12-18T10:00")]
     assert merge_by_time(a, []) == a
     assert merge_by_time([], a) == a
+
+
+def test_until_warmer_waits_through_a_cold_dip() -> None:
+    temps = [-3.5, -3.2, -4.0, -3.6, -2.0]
+    assert readings_until_warmer(temps) == [1, 3, 1, 1, 0]
+
+
+def test_until_warmer_is_zero_when_it_only_gets_colder() -> None:
+    assert readings_until_warmer([3.0, 2.0, 1.0]) == [0, 0, 0]
+
+
+def test_until_warmer_ignores_an_equal_temperature() -> None:
+    assert readings_until_warmer([1.0, 1.0, 2.0]) == [2, 1, 0]
+
+
+def test_sliding_max_matches_recomputing_each_window() -> None:
+    values = [-3.5, -3.2, -4.0, -3.6, -2.0, -2.4]
+    expected = [max(values[i:i + 3]) for i in range(len(values) - 2)]
+    assert sliding_max(values, 3) == expected
+
+
+def test_sliding_max_needs_enough_values() -> None:
+    assert sliding_max([1.0, 2.0], 3) == []
+
+
+def test_sliding_max_window_of_one_is_the_values() -> None:
+    assert sliding_max([1.0, -2.0, 3.0], 1) == [1.0, -2.0, 3.0]
